@@ -200,7 +200,7 @@ func (s *Service) ListExpiringBatteries(days int) ([]ExpiringBatteryInfo, error)
 		if err != nil {
 			continue
 		}
-		if battery.ExpiryDate.After(now) && battery.ExpiryDate.Before(deadline) {
+		if battery.ExpiryDate.After(now) && !battery.ExpiryDate.After(deadline) {
 			beacon, err := s.repo.GetBeacon(rec.BeaconID)
 			if err != nil {
 				continue
