@@ -89,9 +89,6 @@ func (s *Service) ScrapBattery(batteryID string) error {
 	if b.Status == domain.BatteryStatusScrapped {
 		return nil // 幂等
 	}
-	if b.Status == domain.BatteryStatusInUse {
-		return domain.ErrBatteryInUse
-	}
 	return s.repo.UpdateBatteryStatus(batteryID, domain.BatteryStatusScrapped)
 }
 

@@ -130,6 +130,27 @@ func TestScrappedBatteryCannotBeInstalled(t *testing.T) {
 	}
 }
 
+func TestInUseBatteryCannotBeScrapped(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	beacon := mustRegisterBeacon(t, svc)
+	battery := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0))
+	if _, err := svc.InstallBattery(beacon.ID, battery.ID, now); err != nil {
+		t.Fatalf("安装失败: %v", err)
+	}
+
+	if err := svc.ScrapBattery(battery.ID); err != domain.ErrBatteryInUse {
+		t.Fatalf("在用电池报废应返回 ErrBatteryInUse, 实际 %v", err)
+	}
+	got, err := svc.repo.GetBattery(battery.ID)
+	if err != nil {
+		t.Fatalf("查询电池失败: %v", err)
+	}
+	if got.Status != domain.BatteryStatusInUse {
+		t.Fatalf("报废被拒后电池状态 = %s, want %s", got.Status, domain.BatteryStatusInUse)
+	}
+}
+
 func TestListExpiringBatteries(t *testing.T) {
 	now := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
 	svc, _ := newTestService(t, now)
