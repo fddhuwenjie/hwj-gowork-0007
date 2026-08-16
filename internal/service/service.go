@@ -129,6 +129,7 @@ func (s *Service) InstallBattery(beaconID, batteryID string, installedAt time.Ti
 				_ = s.repo.UpdateBatteryStatus(oldRec.BatteryID, domain.BatteryStatusAvailable)
 			}
 		}
+		_ = s.repo.UpdateInstallationRemove(oldRec.ID, installedAt, "被新电池替换")
 	}
 
 	// 创建新安装记录
