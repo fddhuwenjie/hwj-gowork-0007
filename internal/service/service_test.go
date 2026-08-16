@@ -183,3 +183,53 @@ func TestListExpiringBatteriesIncludesDeadline(t *testing.T) {
 		t.Fatalf("恰好在窗口截止日到期的电池未返回: %+v", list)
 	}
 }
+
+// TestListExpiringBatteriesWindowBoundaries 覆盖到期窗口的三类边界：
+// 窗口内、窗口截止日当天、窗口外，确保截止日当天到期的电池被正确纳入。
+func TestListExpiringBatteriesWindowBoundaries(t *testing.T) {
+	now := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+
+	// 窗口内：3天后到期
+	beaconIn := mustRegisterBeacon(t, svc)
+	bIn := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(0, 0, 3))
+	if _, err := svc.InstallBattery(beaconIn.ID, bIn.ID, now); err != nil {
+		t.Fatalf("安装窗口内电池失败: %v", err)
+	}
+
+	// 窗口截止日：恰在7天后到期
+	beaconDeadline := mustRegisterBeacon(t, svc)
+	bDeadline := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(0, 0, 7))
+	if _, err := svc.InstallBattery(beaconDeadline.ID, bDeadline.ID, now); err != nil {
+		t.Fatalf("安装截止日电池失败: %v", err)
+	}
+
+	// 窗口外：8天后到期
+	beaconOut := mustRegisterBeacon(t, svc)
+	bOut := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(0, 0, 8))
+	if _, err := svc.InstallBattery(beaconOut.ID, bOut.ID, now); err != nil {
+		t.Fatalf("安装窗口外电池失败: %v", err)
+	}
+
+	list, err := svc.ListExpiringBatteries(7)
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("期望2条结果（窗口内+截止日），实际 %d: %+v", len(list), list)
+	}
+
+	got := make(map[string]bool, len(list))
+	for _, info := range list {
+		got[info.BatteryID] = true
+	}
+	if !got[bIn.ID] {
+		t.Errorf("窗口内到期的电池未被返回")
+	}
+	if !got[bDeadline.ID] {
+		t.Errorf("窗口截止日当天到期的电池未被返回")
+	}
+	if got[bOut.ID] {
+		t.Errorf("窗口外到期的电池不应被返回")
+	}
+}

@@ -200,7 +200,9 @@ func (s *Service) ListExpiringBatteries(days int) ([]ExpiringBatteryInfo, error)
 		if err != nil {
 			continue
 		}
-		if battery.ExpiryDate.After(now) && battery.ExpiryDate.Before(deadline) {
+		// 到期窗口为半开区间 (now, deadline]：严格晚于当前时间，
+		// 且不晚于截止日（含截止日当天到期的电池）。
+		if battery.ExpiryDate.After(now) && !battery.ExpiryDate.After(deadline) {
 			beacon, err := s.repo.GetBeacon(rec.BeaconID)
 			if err != nil {
 				continue
