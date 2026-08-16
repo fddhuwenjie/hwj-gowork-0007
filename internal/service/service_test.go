@@ -113,6 +113,28 @@ func TestRemoveBatteryValidatesTime(t *testing.T) {
 	}
 }
 
+func TestInvalidRemovalKeepsBatteryInUse(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	beacon := mustRegisterBeacon(t, svc)
+	battery := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0))
+	rec, err := svc.InstallBattery(beacon.ID, battery.ID, now)
+	if err != nil {
+		t.Fatalf("安装失败: %v", err)
+	}
+
+	if err := svc.RemoveBattery(rec.ID, now.Add(-time.Hour), "无效时间"); err != domain.ErrInvalidTime {
+		t.Fatalf("期望 ErrInvalidTime, 实际 %v", err)
+	}
+	got, err := svc.repo.GetBattery(battery.ID)
+	if err != nil {
+		t.Fatalf("查询电池失败: %v", err)
+	}
+	if got.Status != domain.BatteryStatusInUse {
+		t.Fatalf("拆卸失败后电池状态 = %s, want %s", got.Status, domain.BatteryStatusInUse)
+	}
+}
+
 func TestScrappedBatteryCannotBeInstalled(t *testing.T) {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	svc, _ := newTestService(t, now)
