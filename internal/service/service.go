@@ -62,7 +62,7 @@ func (s *Service) RegisterBeacon(name, location string) (domain.Beacon, error) {
 func (s *Service) RegisterBattery(batchNumber string, productionDate, expiryDate time.Time) (domain.Battery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if expiryDate.Before(productionDate.Add(-24 * time.Hour)) {
+	if expiryDate.Before(productionDate) {
 		return domain.Battery{}, domain.ErrInvalidTime
 	}
 	b := domain.Battery{
