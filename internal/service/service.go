@@ -87,7 +87,12 @@ func (s *Service) ScrapBattery(batteryID string) error {
 		return err
 	}
 	if b.Status == domain.BatteryStatusScrapped {
-		return nil // 幂等
+		return nil // 幂等：重复报废
+	}
+	// 报废约束：在用电池仍挂在航标上（存在有效安装记录），不得直接报废，
+	// 否则会出现“电池已报废但安装记录仍有效”的矛盾状态。需先拆下后再报废。
+	if b.Status == domain.BatteryStatusInUse {
+		return domain.ErrBatteryInUse
 	}
 	return s.repo.UpdateBatteryStatus(batteryID, domain.BatteryStatusScrapped)
 }

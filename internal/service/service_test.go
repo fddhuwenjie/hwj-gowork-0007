@@ -151,6 +151,99 @@ func TestInUseBatteryCannotBeScrapped(t *testing.T) {
 	}
 }
 
+// TestScrapInUseBatteryLeavesNoContradiction 复现并防止“在用电池被直接报废、
+// 安装记录仍保持有效而电池状态却变成已报废”的矛盾状态。
+//
+// 复现路径：把电池安装到航标上（状态 in_use）后直接调用 ScrapBattery。在缺少
+// 报废约束的旧实现下，ScrapBattery 会成功返回 nil，电池状态被改为 scrapped，
+// 而对应的安装记录 RemovedAt 仍为空（仍被 ListActiveInstallations 视为活跃），
+// 于是出现“电池已报废但安装记录仍有效”的矛盾。本用例作为回归保护，确保该矛盾
+// 不再可达：在用电池报废应被拒绝，电池仍为 in_use、安装记录仍活跃且二者一致。
+func TestScrapInUseBatteryLeavesNoContradiction(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	beacon := mustRegisterBeacon(t, svc)
+	battery := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0))
+	rec, err := svc.InstallBattery(beacon.ID, battery.ID, now)
+	if err != nil {
+		t.Fatalf("安装失败: %v", err)
+	}
+
+	// 复现：对在用电池直接报废
+	scrapErr := svc.ScrapBattery(battery.ID)
+
+	got, _ := svc.repo.GetBattery(battery.ID)
+	inst, _ := svc.repo.GetInstallation(rec.ID)
+
+	// 报废约束：在用电池报废应被拒绝
+	if scrapErr != domain.ErrBatteryInUse {
+		t.Errorf("在用电池报废应返回 ErrBatteryInUse, 实际 %v", scrapErr)
+	}
+	// 电池状态不应变为已报废
+	if got.Status == domain.BatteryStatusScrapped {
+		t.Errorf("矛盾状态：在用电池被直接报废, 状态变为 scrapped")
+	}
+	// 核心矛盾：电池已报废 + 安装记录仍活跃（未拆下）
+	if got.Status == domain.BatteryStatusScrapped && inst.RemovedAt == nil {
+		t.Errorf("矛盾状态：电池已报废但安装记录 %s 仍保持有效（RemovedAt 为空）", inst.ID)
+	}
+	// 电池应仍为在用
+	if got.Status != domain.BatteryStatusInUse {
+		t.Errorf("电池状态应保持 in_use, 实际 %s", got.Status)
+	}
+	// 报废被拒不应顺带关闭安装记录
+	if inst.RemovedAt != nil {
+		t.Errorf("报废被拒不应关闭安装记录, RemovedAt=%v", inst.RemovedAt)
+	}
+	// 安装记录仍应作为活跃安装被列出
+	active := svc.repo.ListActiveInstallations()
+	found := false
+	for _, r := range active {
+		if r.ID == rec.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("安装记录应仍在活跃安装列表中, 实际 %d 条", len(active))
+	}
+}
+
+// TestScrapAvailableBattery 未使用（可用）电池报废仍按原规则工作：状态由 available
+// 变为 scrapped。
+func TestScrapAvailableBattery(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	battery := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0))
+
+	if err := svc.ScrapBattery(battery.ID); err != nil {
+		t.Fatalf("未使用电池报废失败: %v", err)
+	}
+	got, _ := svc.repo.GetBattery(battery.ID)
+	if got.Status != domain.BatteryStatusScrapped {
+		t.Errorf("未使用电池报废后状态应为 scrapped, 实际 %s", got.Status)
+	}
+}
+
+// TestScrapAlreadyScrappedBatteryIsIdempotent 重复报废仍按原规则工作：对已报废电池
+// 再次报废应幂等返回 nil，且状态保持 scrapped。
+func TestScrapAlreadyScrappedBatteryIsIdempotent(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	battery := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0))
+
+	if err := svc.ScrapBattery(battery.ID); err != nil {
+		t.Fatalf("首次报废失败: %v", err)
+	}
+	// 重复报废：幂等，不应报错
+	if err := svc.ScrapBattery(battery.ID); err != nil {
+		t.Fatalf("重复报废应幂等返回 nil, 实际 %v", err)
+	}
+	got, _ := svc.repo.GetBattery(battery.ID)
+	if got.Status != domain.BatteryStatusScrapped {
+		t.Errorf("重复报废后状态应保持 scrapped, 实际 %s", got.Status)
+	}
+}
+
 func TestListExpiringBatteries(t *testing.T) {
 	now := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
 	svc, _ := newTestService(t, now)
