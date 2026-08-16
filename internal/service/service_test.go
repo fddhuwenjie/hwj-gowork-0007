@@ -165,3 +165,21 @@ func TestListExpiringBatteries(t *testing.T) {
 		t.Errorf("期望剩余5天, 实际 %d", list[0].DaysRemaining)
 	}
 }
+
+func TestListExpiringBatteriesIncludesDeadline(t *testing.T) {
+	now := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	beacon := mustRegisterBeacon(t, svc)
+	battery := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(0, 0, 7))
+	if _, err := svc.InstallBattery(beacon.ID, battery.ID, now); err != nil {
+		t.Fatalf("安装电池失败: %v", err)
+	}
+
+	list, err := svc.ListExpiringBatteries(7)
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if len(list) != 1 || list[0].BatteryID != battery.ID {
+		t.Fatalf("恰好在窗口截止日到期的电池未返回: %+v", list)
+	}
+}
