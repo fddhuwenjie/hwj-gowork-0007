@@ -135,6 +135,68 @@ func TestInvalidRemovalKeepsBatteryInUse(t *testing.T) {
 	}
 }
 
+// TestInvalidRemovalNoStatePollution 复现并锁定：拆卸时间早于安装时间时，
+// 接口返回失败，电池状态不得被污染为 available，安装记录仍保持活跃，
+// 且该电池不能被再次安装到其他航标；随后合法拆卸与重复拆卸行为不受影响。
+func TestInvalidRemovalNoStatePollution(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	beaconA := mustRegisterBeacon(t, svc)
+	beaconB := mustRegisterBeacon(t, svc)
+	battery := mustRegisterBattery(t, svc, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0))
+
+	// 在航标A上安装电池
+	rec, err := svc.InstallBattery(beaconA.ID, battery.ID, now)
+	if err != nil {
+		t.Fatalf("安装失败: %v", err)
+	}
+
+	// 拆卸时间早于安装时间 -> 应失败
+	if err := svc.RemoveBattery(rec.ID, now.Add(-time.Hour), "早于安装时间"); err != domain.ErrInvalidTime {
+		t.Fatalf("期望 ErrInvalidTime, 实际 %v", err)
+	}
+
+	// 电池状态未被污染：仍为 in_use
+	got, err := svc.repo.GetBattery(battery.ID)
+	if err != nil {
+		t.Fatalf("查询电池失败: %v", err)
+	}
+	if got.Status != domain.BatteryStatusInUse {
+		t.Fatalf("拆卸失败后电池状态被污染为 %s, want %s", got.Status, domain.BatteryStatusInUse)
+	}
+
+	// 安装记录仍处于活跃状态（RemovedAt 未被写入）
+	cur, err := svc.repo.GetInstallation(rec.ID)
+	if err != nil {
+		t.Fatalf("查询安装记录失败: %v", err)
+	}
+	if cur.RemovedAt != nil {
+		t.Fatalf("拆卸失败后 RemovedAt 被写入 = %v, want nil", *cur.RemovedAt)
+	}
+
+	// 关键：失败后电池不应可被再次安装到其他航标
+	if _, err := svc.InstallBattery(beaconB.ID, battery.ID, now.Add(time.Hour)); err != domain.ErrBatteryInUse {
+		t.Fatalf("失败拆卸后电池应仍 in_use 不可安装, 实际 err = %v", err)
+	}
+
+	// 合法拆卸仍可成功
+	if err := svc.RemoveBattery(rec.ID, now.Add(24*time.Hour), "正常拆下"); err != nil {
+		t.Fatalf("合法拆卸失败: %v", err)
+	}
+	got, err = svc.repo.GetBattery(battery.ID)
+	if err != nil {
+		t.Fatalf("查询电池失败: %v", err)
+	}
+	if got.Status != domain.BatteryStatusAvailable {
+		t.Fatalf("合法拆卸后电池状态 = %s, want %s", got.Status, domain.BatteryStatusAvailable)
+	}
+
+	// 重复拆卸应被拒绝
+	if err := svc.RemoveBattery(rec.ID, now.Add(48*time.Hour), "再次拆下"); err != domain.ErrAlreadyRemoved {
+		t.Fatalf("期望 ErrAlreadyRemoved, 实际 %v", err)
+	}
+}
+
 func TestScrappedBatteryCannotBeInstalled(t *testing.T) {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	svc, _ := newTestService(t, now)

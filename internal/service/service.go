@@ -162,22 +162,13 @@ func (s *Service) RemoveBattery(installationID string, removedAt time.Time, reas
 	if err != nil {
 		return err
 	}
-	battery, err := s.repo.GetBattery(rec.BatteryID)
-	if err != nil {
-		return err
-	}
-	if battery.Status != domain.BatteryStatusScrapped {
-		_ = s.repo.UpdateBatteryStatus(rec.BatteryID, domain.BatteryStatusAvailable)
-	}
+	// 先更新安装记录（含时间校验与重复拆卸检查）；
+	// 只有校验通过、记录成功落库后，才允许修改电池状态，避免失败后状态污染。
 	if err := s.repo.UpdateInstallationRemove(installationID, removedAt, reason); err != nil {
 		return err
 	}
-	rec, err = s.repo.GetInstallation(installationID)
-	if err != nil {
-		return err
-	}
 	// 拆下后电池状态改为可用（除非已报废）
-	battery, err = s.repo.GetBattery(rec.BatteryID)
+	battery, err := s.repo.GetBattery(rec.BatteryID)
 	if err != nil {
 		return err
 	}
