@@ -130,6 +130,15 @@ func TestScrappedBatteryCannotBeInstalled(t *testing.T) {
 	}
 }
 
+func TestRegisterBatteryRejectsExpiryBeforeProduction(t *testing.T) {
+	now := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
+	svc, _ := newTestService(t, now)
+	_, err := svc.RegisterBattery("倒置批次", now, now.Add(-time.Hour))
+	if err != domain.ErrInvalidTime {
+		t.Fatalf("到期时间早于生产时间应返回 ErrInvalidTime, 实际 %v", err)
+	}
+}
+
 func TestListExpiringBatteries(t *testing.T) {
 	now := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
 	svc, _ := newTestService(t, now)
